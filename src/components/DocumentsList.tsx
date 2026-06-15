@@ -1,26 +1,36 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { FileText, CheckCircle, Loader, Search } from 'lucide-react'
-import type { Document } from '@/lib/types'
+import type { Document, DocType, DocStatus } from '@/lib/types'
 import { getDocs } from '@/lib/api'
 
 // ─── Supabase row → frontend Document type ───
 // Supabase columns: doc_id, file_name, namespace, department, file_type,
 //                   char_count, word_count, status, created_at, updated_at
-function mapRow(row: any): Document {
+
+interface SupabaseRow {
+  doc_id?: string
+  id?: string
+  file_name?: string
+  file_type?: string
+  department?: string
+  status?: string
+  created_at?: string
+}
+
+function mapRow(row: SupabaseRow): Document {
   return {
-    id:         row.doc_id ?? row.id,
+    id:         row.doc_id || row.id || `doc_${Date.now()}`,  // ✅ ہمیشہ string
     filename:   row.file_name ?? 'unknown',
-    type:       (row.file_type ?? '').toLowerCase(),
-    size:       0,                                 // Supabase size store nahi karta
+    type:       ((row.file_type ?? 'txt').toLowerCase() as DocType), // ✅ cast as DocType
+    size:       0,
     uploadDate: row.created_at ?? new Date().toISOString(),
     department: row.department ?? undefined,
     project:    undefined,
     tags:       row.department ? [row.department] : [],
-    status:     row.status === 'ready' ? 'ready' : 'processing',
+    status:     (row.status === 'ready' ? 'ready' : 'processing') as DocStatus, // ✅ cast
   }
 }
-
 // File type ke hisaab se color
 function typeColor(type: string) {
   const map: Record<string, { bg: string; color: string }> = {
@@ -44,25 +54,28 @@ export default function DocumentsList() {
   const [error,   setError]   = useState<string | null>(null)
 
   // ── Page khulte hi n8n se asli documents lao ──
-  useEffect(() => {
-    let cancelled = false
-    async function load() {
-      setLoading(true)
-      setError(null)
-      try {
-        const raw  = await getDocs()  // n8n /webhook → Supabase rows
-        const rows = Array.isArray(raw) ? raw : (raw?.data ?? raw?.documents ?? [])
-        const mapped = rows.map(mapRow)
-        if (!cancelled) setDocs(mapped)
-      } catch (e: any) {
-        if (!cancelled) setError(e?.message ?? 'Documents load nahi ho sake')
-      } finally {
-        if (!cancelled) setLoading(false)
+useEffect(() => {
+  let cancelled = false
+  async function load() {
+    setLoading(true)
+    setError(null)
+    try {
+      const raw  = await getDocs()
+      const rows = Array.isArray(raw) ? raw : (raw?.data ?? raw?.documents ?? [])
+      const mapped = rows.map(mapRow)
+      if (!cancelled) setDocs(mapped)
+    } catch (e: unknown) {  // ✅ any کی جگہ unknown
+      if (!cancelled) {
+        const errorMessage = e instanceof Error ? e.message : 'Documents load nahi ho sake'
+        setError(errorMessage)
       }
+    } finally {
+      if (!cancelled) setLoading(false)
     }
-    load()
-    return () => { cancelled = true }
-  }, [])
+  }
+  load()
+  return () => { cancelled = true }
+}, [])
 
   // Filter logic
   const filtered = docs.filter(d => {
